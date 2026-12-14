@@ -9,7 +9,9 @@ import {
   INVENTORY_COLLECTION,
   ORDERS_COLLECTION,
   PICKUP_ADDRESS,
+  PICKUP_SCHEDULE,
   PRODUCTS,
+  findPickupSlot,
   findProduct,
   findSize,
   formatAmount,
@@ -62,10 +64,36 @@ export function buildOrder(body) {
     };
   });
 
-  // Fulfillment
-  const option = FULFILLMENT_OPTIONS.find((o) => o.id === body?.fulfillmentId);
-  if (!option) fail("Please choose delivery or pickup.");
-  if (!isOptionOpen(option)) fail(`Ordering for ${option.dateLabel} has closed.`);
+  // Fulfillment: either a customer-chosen pickup day/time, or one of the fixed dates.
+  let option;
+  let fulfillment;
+  if (PICKUP_SCHEDULE.enabled && body?.fulfillmentId === PICKUP_SCHEDULE.id) {
+    const slot = findPickupSlot(body.pickupDate, body.pickupTime);
+    if (!slot) fail("That pickup time is no longer available. Please choose another day or time.");
+    option = PICKUP_SCHEDULE;
+    fulfillment = {
+      // Keeps the "pickup-YYYY-MM-DD" form so tools that read the date from the ID keep working.
+      optionId: `pickup-${slot.date}`,
+      method: "pickup",
+      date: slot.dateLabel,
+      time: slot.timeLabel,
+      pickupDate: slot.date,
+      pickupTime: slot.time,
+      pickupAt: Timestamp.fromDate(slot.at),
+      location: PICKUP_ADDRESS,
+    };
+  } else {
+    option = FULFILLMENT_OPTIONS.find((o) => o.id === body?.fulfillmentId);
+    if (!option) fail("Please choose a pickup day and time.");
+    if (!isOptionOpen(option)) fail(`Ordering for ${option.dateLabel} has closed.`);
+    fulfillment = {
+      optionId: option.id,
+      method: option.method,
+      date: option.dateLabel,
+      time: option.timeLabel,
+      location: option.method === "pickup" ? PICKUP_ADDRESS : null,
+    };
+  }
 
   // Customer
   const customer = {
@@ -103,13 +131,7 @@ export function buildOrder(body) {
     subtotal,
     fulfillmentFee,
     total: (toCents(subtotal) + toCents(fulfillmentFee)) / 100,
-    fulfillment: {
-      optionId: option.id,
-      method: option.method,
-      date: option.dateLabel,
-      time: option.timeLabel,
-      location: option.method === "pickup" ? PICKUP_ADDRESS : null,
-    },
+    fulfillment,
     customer,
     address,
     notes: clean(body.notes, 1000),

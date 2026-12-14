@@ -11,10 +11,12 @@ import {
   DELIVERY_ZIP_CODES,
   FULFILLMENT_OPTIONS,
   PICKUP_MAP_IMAGE,
+  PICKUP_SCHEDULE,
   PRODUCTS,
   findProduct,
   findSize,
   formatPrice,
+  formatTime12h,
   getFulfillmentFee,
   isDeliveryZipAllowed,
   formatAmount,
@@ -94,13 +96,21 @@ function QuantityStepper({ value, onChange, label, disabled, max, canIncrease = 
 }
 
 // inventory: { [productId]: stock in the product's unit } from Firestore, or null if it couldn't be loaded.
-export default function OrderForm({ canceled, openOptionIds, inventory }) {
+// pickupSchedule: days/times customers can choose for garden pickup (from getPickupSchedule).
+export default function OrderForm({ canceled, openOptionIds, inventory, pickupSchedule = [] }) {
   const router = useRouter();
-  const openOptions = FULFILLMENT_OPTIONS.filter((o) => openOptionIds.includes(o.id));
+  const openOptions = [
+    ...FULFILLMENT_OPTIONS.filter((o) => openOptionIds.includes(o.id)),
+    ...(pickupSchedule.length > 0 ? [PICKUP_SCHEDULE] : []),
+  ];
+  const offersDelivery = openOptions.some((o) => o.method === "delivery");
 
   // quantities: { "sweet-potatoes:5lb": 2, ... }
   const [quantities, setQuantities] = useState({});
-  const [fulfillmentId, setFulfillmentId] = useState("");
+  // With only one way to get the order, pre-select it.
+  const [fulfillmentId, setFulfillmentId] = useState(openOptions.length === 1 ? openOptions[0].id : "");
+  const [pickupDate, setPickupDate] = useState("");
+  const [pickupTime, setPickupTime] = useState("");
   const [customer, setCustomer] = useState(EMPTY_CUSTOMER);
   const [address, setAddress] = useState(EMPTY_ADDRESS);
   const [notes, setNotes] = useState("");
@@ -114,7 +124,13 @@ export default function OrderForm({ canceled, openOptionIds, inventory }) {
       const draft = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || "null");
       if (draft) {
         setQuantities(draft.quantities || {});
-        if (openOptionIds.includes(draft.fulfillmentId)) setFulfillmentId(draft.fulfillmentId);
+        if (openOptions.some((o) => o.id === draft.fulfillmentId)) setFulfillmentId(draft.fulfillmentId);
+        // Restore the chosen pickup time only if it's still available.
+        const day = pickupSchedule.find((d) => d.date === draft.pickupDate);
+        if (day) {
+          setPickupDate(day.date);
+          if (day.times.some((t) => t.value === draft.pickupTime)) setPickupTime(draft.pickupTime);
+        }
         setCustomer({ ...EMPTY_CUSTOMER, ...draft.customer });
         setAddress({ ...EMPTY_ADDRESS, ...draft.address });
         setNotes(draft.notes || "");
@@ -128,9 +144,9 @@ export default function OrderForm({ canceled, openOptionIds, inventory }) {
     if (!draftLoaded) return;
     localStorage.setItem(
       DRAFT_STORAGE_KEY,
-      JSON.stringify({ quantities, fulfillmentId, customer, address, notes })
+      JSON.stringify({ quantities, fulfillmentId, pickupDate, pickupTime, customer, address, notes })
     );
-  }, [draftLoaded, quantities, fulfillmentId, customer, address, notes]);
+  }, [draftLoaded, quantities, fulfillmentId, pickupDate, pickupTime, customer, address, notes]);
 
   const setQty = (productId, sizeId, qty) =>
     setQuantities((prev) => {
@@ -173,6 +189,13 @@ export default function OrderForm({ canceled, openOptionIds, inventory }) {
 
   const selectedOption = openOptions.find((o) => o.id === fulfillmentId);
   const isDelivery = selectedOption?.method === "delivery";
+  const isScheduledPickup = selectedOption?.id === PICKUP_SCHEDULE.id;
+  const pickupDay = pickupSchedule.find((d) => d.date === pickupDate);
+  const pickupSlot = pickupDay?.times.find((t) => t.value === pickupTime);
+  // Shown in the summary, e.g. "Saturday, December 19 at 2:30 PM"
+  const whenLabel = isScheduledPickup
+    ? pickupDay && `${pickupDay.label}${pickupSlot ? ` at ${pickupSlot.label}` : ""}`
+    : selectedOption?.dateLabel;
   const subtotal = lineItems.reduce((s, l) => s + toCents(l.total), 0) / 100;
   const fee = getFulfillmentFee(selectedOption, subtotal);
   const total = (toCents(subtotal) + toCents(fee)) / 100;
@@ -198,7 +221,8 @@ export default function OrderForm({ canceled, openOptionIds, inventory }) {
     const { stock } = stockInfo(p);
     missing.push(stock > 0 ? `reduce ${p.name} to ${formatAmount(p, stock)} or less` : `remove ${p.name} (sold out)`);
   }
-  if (!selectedOption) missing.push("choose delivery or pickup");
+  if (!selectedOption) missing.push(offersDelivery ? "choose delivery or pickup" : "choose pickup");
+  if (isScheduledPickup && !pickupSlot) missing.push("choose a pickup day and time");
   if (!customer.firstName.trim() || !customer.lastName.trim()) missing.push("enter your name");
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(customer.email.trim())) missing.push("enter a valid email");
   if (customer.phone.replace(/\D/g, "").length < 10) missing.push("enter your phone number");
@@ -220,6 +244,7 @@ export default function OrderForm({ canceled, openOptionIds, inventory }) {
         body: JSON.stringify({
           items: lineItems.map(({ productId, sizeId, quantity }) => ({ productId, sizeId, quantity })),
           fulfillmentId,
+          ...(isScheduledPickup ? { pickupDate, pickupTime } : {}),
           customer,
           address: isDelivery ? address : null,
           notes,
@@ -256,7 +281,7 @@ export default function OrderForm({ canceled, openOptionIds, inventory }) {
         </div>
         <ul className={styles.highlights}>
           <li>Grown without synthetic fertilizers or pesticides</li>
-          <li>Home delivery or garden pickup</li>
+          <li>{offersDelivery ? "Home delivery or garden pickup" : "Garden pickup at a time that works for you"}</li>
           <li>Secure checkout with Stripe</li>
         </ul>
       </header>
@@ -351,7 +376,7 @@ export default function OrderForm({ canceled, openOptionIds, inventory }) {
           {/* ── Step 2: Delivery or pickup ──────────────────────── */}
           <section className={styles.step}>
             <h2 className={styles.stepTitle}>
-              <span className={styles.stepNumber}>2</span> Delivery or pickup
+              <span className={styles.stepNumber}>2</span> {offersDelivery ? "Delivery or pickup" : "Pickup day & time"}
             </h2>
             {openOptions.length === 0 ? (
               <p className={styles.closedMessage}>
@@ -359,6 +384,7 @@ export default function OrderForm({ canceled, openOptionIds, inventory }) {
                 <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
               </p>
             ) : (
+              <>
               <div className={styles.fulfillmentGrid} role="radiogroup" aria-label="Delivery or pickup">
                 {openOptions.map((option) => {
                   const selected = option.id === fulfillmentId;
@@ -376,17 +402,77 @@ export default function OrderForm({ canceled, openOptionIds, inventory }) {
                       />
                       <img src={selected ? option.icon : option.iconInactive} alt="" width="64" height="64" />
                       <span className={styles.fulfillmentTitle}>{option.title}</span>
-                      <span className={styles.fulfillmentDate}>{option.dateLabel}</span>
-                      <span className={styles.fulfillmentTime}>{option.timeLabel}</span>
+                      {option.id === PICKUP_SCHEDULE.id ? (
+                        <>
+                          <span className={styles.fulfillmentDate}>Choose your day &amp; time</span>
+                          <span className={styles.fulfillmentTime}>
+                            {formatTime12h(PICKUP_SCHEDULE.firstPickup)} – {formatTime12h(PICKUP_SCHEDULE.lastPickup)} at
+                            5185 Zeeb Rd, Dexter
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span className={styles.fulfillmentDate}>{option.dateLabel}</span>
+                          <span className={styles.fulfillmentTime}>{option.timeLabel}</span>
+                        </>
+                      )}
                       <span className={styles.fulfillmentFee}>{feeLabel(option)}</span>
                       {option.method === "delivery" && Object.keys(DELIVERY_ZIP_CODES).length > 0 && (
                         <span className={styles.fulfillmentArea}>{DELIVERY_AREA_NOTE}</span>
                       )}
-                      <span className={styles.fulfillmentCutoff}>{option.cutoffLabel}</span>
+                      {option.cutoffLabel && <span className={styles.fulfillmentCutoff}>{option.cutoffLabel}</span>}
                     </label>
                   );
                 })}
               </div>
+
+              {isScheduledPickup && (
+                <div className={`row g-3 ${styles.pickupPicker}`}>
+                  <div className="col-sm-7">
+                    <label className={styles.fieldLabel} htmlFor="pickupDate">Pickup day</label>
+                    <select
+                      id="pickupDate"
+                      className="form-select"
+                      value={pickupDate}
+                      onChange={(e) => {
+                        const day = pickupSchedule.find((d) => d.date === e.target.value);
+                        setPickupDate(e.target.value);
+                        // Keep the same time if it's offered on the new day.
+                        if (!day?.times.some((t) => t.value === pickupTime)) setPickupTime("");
+                      }}
+                    >
+                      <option value="">Choose a day…</option>
+                      {pickupSchedule.map((d) => (
+                        <option key={d.date} value={d.date}>
+                          {d.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="col-sm-5">
+                    <label className={styles.fieldLabel} htmlFor="pickupTime">Pickup time</label>
+                    <select
+                      id="pickupTime"
+                      className="form-select"
+                      value={pickupTime}
+                      disabled={!pickupDay}
+                      onChange={(e) => setPickupTime(e.target.value)}
+                    >
+                      <option value="">{pickupDay ? "Choose a time…" : "Choose a day first"}</option>
+                      {pickupDay?.times.map((t) => (
+                        <option key={t.value} value={t.value}>
+                          {t.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <p className={`col-12 ${styles.helpText}`}>
+                    Please order at least {PICKUP_SCHEDULE.minHoursNotice} hours before your pickup time. Your order
+                    will be bagged and waiting for you.
+                  </p>
+                </div>
+              )}
+              </>
             )}
           </section>
 
@@ -595,9 +681,9 @@ export default function OrderForm({ canceled, openOptionIds, inventory }) {
                   <dt>Add {formatPrice(amountToFreeDelivery)} more for free delivery</dt>
                 </div>
               )}
-              {selectedOption && (
+              {whenLabel && (
                 <div className={styles.summaryDate}>
-                  <dt>{selectedOption.dateLabel}</dt>
+                  <dt>{whenLabel}</dt>
                 </div>
               )}
               <div className={styles.grandTotal}>
@@ -629,17 +715,19 @@ export default function OrderForm({ canceled, openOptionIds, inventory }) {
       <section className={styles.infoSection}>
         <h2 className={styles.sectionTitle}>What to Know</h2>
         <div className={styles.infoGrid}>
-          <div>
-            <h3>Delivery</h3>
-            <p>
-              Deliveries go out in the afternoon on the scheduled day. You don't need to be home. We'll leave your
-              order at your front door and send a text when it arrives.
-            </p>
-          </div>
+          {offersDelivery && (
+            <div>
+              <h3>Delivery</h3>
+              <p>
+                Deliveries go out in the afternoon on the scheduled day. You don't need to be home. We'll leave your
+                order at your front door and send a text when it arrives.
+              </p>
+            </div>
+          )}
           <div>
             <h3>Garden Pickup</h3>
             <p>
-              Pick up at the garden (5185 Zeeb Rd, just north of Daly Rd) during the pickup window. Your order will be
+              Pick up at the garden (5185 Zeeb Rd, just north of Daly Rd) at the time you choose. Your order will be
               bagged and labeled with your name. Can't make it? Let us know and we'll work something out.{" "}
               <a href={PICKUP_MAP_IMAGE} target="_blank" rel="noopener noreferrer">
                 View the pickup map

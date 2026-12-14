@@ -1,12 +1,12 @@
 import "bootstrap/dist/css/bootstrap.min.css";
 import OrderForm from "./OrderForm";
-import { getOpenFulfillmentOptions } from "@/lib/orderConfig";
+import { getOpenFulfillmentOptions, getPickupSchedule } from "@/lib/orderConfig";
 import { cancelPendingOrder, getInventory, releaseExpiredHolds } from "@/lib/server/orders";
 
 export const metadata = {
   title: "Place an Order | Hometown Harvest",
   description:
-    "Order fresh, locally grown sweet potatoes and onions from Hometown Harvest in Dexter, MI. Home delivery or garden pickup.",
+    "Order fresh, locally grown sweet potatoes and onions from Hometown Harvest in Dexter, MI. Pick up at the garden at a time that works for you.",
 };
 
 // Re-evaluate on every request so stock levels and order cutoffs are always current.
@@ -37,6 +37,7 @@ export default async function OrderPage({ searchParams }) {
       canceled={canceled}
       inventory={inventory}
       openOptionIds={getOpenFulfillmentOptions().map((o) => o.id)}
+      pickupSchedule={getPickupSchedule()}
     />
   );
 }

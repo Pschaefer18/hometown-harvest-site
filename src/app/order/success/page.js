@@ -15,6 +15,7 @@ import {
   PICKUP_MAPS_URL,
   PICKUP_MAP_IMAGE,
   formatPrice,
+  fulfillmentWhen,
   quantityLabel,
 } from "@/lib/orderConfig";
 
@@ -74,9 +75,9 @@ export default async function OrderSuccessPage({ searchParams }) {
                   <div>
                     <div className={successStyles.fulfillmentTitle}>
                       {order.fulfillment.method === "delivery" ? "Home Delivery" : "Garden Pickup"}:{" "}
-                      {order.fulfillment.date}
+                      {fulfillmentWhen(order.fulfillment)}
                     </div>
-                    <div>{order.fulfillment.time}</div>
+                    {!order.fulfillment.pickupTime && <div>{order.fulfillment.time}</div>}
                     {order.address && (
                       <div>
                         {order.address.street}

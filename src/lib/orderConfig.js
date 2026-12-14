@@ -128,65 +128,54 @@ export const PRODUCTS = [
   },
 ];
 
-// Delivery and pickup dates.
+// Garden pickup where the customer chooses their own day and time.
+// All times are Michigan time. Set `enabled: false` to turn it off.
+// - `daysOfWeek`: days pickup is offered (remove a day to close it).
+// - `firstPickup` / `lastPickup`: earliest and latest pickup times (24-hour "HH:MM").
+// - `everyMinutes`: spacing between the pickup times customers can pick.
+// - `minHoursNotice`: how far ahead a customer must order (e.g. 24 = no same-day pickups).
+// - `maxDaysAhead`: how many days into the future customers can schedule.
+// - `closedDates`: specific days with no pickups ("YYYY-MM-DD").
+// - `fee`: added to the order total in whole dollars (0 = free).
+export const PICKUP_SCHEDULE = {
+  enabled: true,
+  id: "pickup-scheduled",
+  method: "pickup",
+  title: "Garden Pickup",
+  daysOfWeek: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+  firstPickup: "12:00",
+  lastPickup: "17:30",
+  everyMinutes: 30,
+  minHoursNotice: 24,
+  maxDaysAhead: 21,
+  closedDates: ["2026-12-25", "2027-01-01"],
+  fee: 0,
+  icon: "/man-carrying-package.png",
+  iconInactive: "/man-carrying-package-gray.png",
+};
+
+// Fixed delivery and pickup dates (in addition to PICKUP_SCHEDULE above).
+// Empty for now: no delivery. To offer a delivery date again, add an entry like:
+//   {
+//     id: "delivery-2027-01-05",
+//     method: "delivery",
+//     title: "Home Delivery",
+//     dateLabel: "Tuesday, January 5",
+//     timeLabel: "Afternoon delivery, approx. 2–6 PM",
+//     orderCutoff: "2027-01-04T23:59:00-05:00",
+//     cutoffLabel: "Order by Monday, Jan 4",
+//     fee: 5,
+//     freeOver: 50,
+//     icon: "/express-delivery.png",
+//     iconInactive: "/express-delivery-gray.png",
+//   },
 // - `orderCutoff`: after this moment the option disappears from the page and
 //   the checkout API refuses it. Use a full timestamp with the Michigan offset
 //   (-05:00 in winter / EST, -04:00 in summer / EDT).
 // - `fee`: added to the order total in whole dollars (0 = free).
 // - `freeOver` (optional): the fee is waived when the produce subtotal is at least this amount.
-// - Add more dates by adding objects; expired ones hide themselves automatically.
-export const FULFILLMENT_OPTIONS = [
-  {
-    id: "delivery-2026-11-17",
-    method: "delivery",
-    title: "Home Delivery",
-    dateLabel: "Tuesday, November 17",
-    timeLabel: "Afternoon delivery, approx. 2–6 PM",
-    orderCutoff: "2026-11-16T23:59:00-05:00",
-    cutoffLabel: "Order by Monday, Nov 16",
-    fee: 5,
-    freeOver: 50,
-    icon: "/express-delivery.png",
-    iconInactive: "/express-delivery-gray.png",
-  },
-  {
-    id: "pickup-2026-11-21",
-    method: "pickup",
-    title: "Garden Pickup",
-    dateLabel: "Saturday, November 21",
-    timeLabel: "12–6 PM at 5185 Zeeb Rd, Dexter",
-    orderCutoff: "2026-11-20T23:59:00-05:00",
-    cutoffLabel: "Order by Friday, Nov 20",
-    fee: 0,
-    icon: "/man-carrying-package.png",
-    iconInactive: "/man-carrying-package-gray.png",
-  },
-  {
-    id: "delivery-2026-12-01",
-    method: "delivery",
-    title: "Home Delivery",
-    dateLabel: "Tuesday, December 1",
-    timeLabel: "Afternoon delivery, approx. 2–6 PM",
-    orderCutoff: "2026-11-30T23:59:00-05:00",
-    cutoffLabel: "Order by Monday, Nov 30",
-    fee: 5,
-    freeOver: 50,
-    icon: "/express-delivery.png",
-    iconInactive: "/express-delivery-gray.png",
-  },
-  {
-    id: "pickup-2026-12-05",
-    method: "pickup",
-    title: "Garden Pickup",
-    dateLabel: "Saturday, December 5",
-    timeLabel: "12–6 PM at 5185 Zeeb Rd, Dexter",
-    orderCutoff: "2026-12-04T23:59:00-05:00",
-    cutoffLabel: "Order by Friday, Dec 4",
-    fee: 0,
-    icon: "/man-carrying-package.png",
-    iconInactive: "/man-carrying-package-gray.png",
-  },
-];
+// - Expired dates hide themselves automatically.
+export const FULFILLMENT_OPTIONS = [];
 
 // ZIP codes we deliver to. Orders for delivery to any other ZIP are refused
 // (customers are pointed to garden pickup). Leave empty to accept any address.
@@ -309,4 +298,93 @@ export function quantityLabel({ sizeLabel, quantity, amount, unit }) {
 
 export function lowStockThreshold(product) {
   return product?.lowStockAt ?? LOW_STOCK_POUNDS;
+}
+
+// ── Scheduled pickup helpers ────────────────────────────────────────────────
+
+const MICHIGAN_TZ = "America/Detroit";
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^\d{2}:\d{2}$/;
+
+// Michigan wall-clock year/month/day/hour/minute for an instant.
+function michiganParts(date) {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: MICHIGAN_TZ,
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+    hourCycle: "h23",
+  }).formatToParts(date);
+  const get = (type) => Number(parts.find((p) => p.type === type).value);
+  return { year: get("year"), month: get("month"), day: get("day"), hour: get("hour"), minute: get("minute") };
+}
+
+// Michigan date "2026-12-19" + time "14:30" → the actual moment (handles EST/EDT).
+export function michiganTimeToDate(dateStr, timeStr) {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const [h, min] = timeStr.split(":").map(Number);
+  const guess = Date.UTC(y, m - 1, d, h, min);
+  const p = michiganParts(new Date(guess));
+  const offset = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - guess;
+  return new Date(guess - offset);
+}
+
+const toMinutes = (time) => {
+  const [h, m] = time.split(":").map(Number);
+  return h * 60 + m;
+};
+const fromMinutes = (n) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+
+// "14:30" → "2:30 PM"
+export function formatTime12h(time) {
+  const [h, m] = time.split(":").map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
+// "2026-12-19" → "Saturday, December 19"
+export function formatPickupDate(dateStr) {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }).format(
+    new Date(Date.UTC(y, m - 1, d))
+  );
+}
+
+// Every day and time a customer can choose right now:
+// [{ date: "2026-12-19", label: "Saturday, December 19", times: [{ value: "14:30", label: "2:30 PM" }, ...] }]
+export function getPickupSchedule(now = new Date()) {
+  const s = PICKUP_SCHEDULE;
+  if (!s.enabled) return [];
+  const earliest = now.getTime() + s.minHoursNotice * 60 * 60 * 1000;
+  const today = michiganParts(now);
+  const slotTimes = [];
+  for (let t = toMinutes(s.firstPickup); t <= toMinutes(s.lastPickup); t += s.everyMinutes) slotTimes.push(fromMinutes(t));
+
+  const days = [];
+  for (let i = 0; i <= s.maxDaysAhead; i++) {
+    const day = new Date(Date.UTC(today.year, today.month - 1, today.day + i));
+    const date = day.toISOString().slice(0, 10);
+    if (!s.daysOfWeek.includes(WEEKDAYS[day.getUTCDay()]) || s.closedDates.includes(date)) continue;
+    const times = slotTimes
+      .filter((time) => michiganTimeToDate(date, time).getTime() >= earliest)
+      .map((time) => ({ value: time, label: formatTime12h(time) }));
+    if (times.length) days.push({ date, label: formatPickupDate(date), times });
+  }
+  return days;
+}
+
+// Checks a customer's chosen day/time. Returns the slot details, or null if it isn't available.
+export function findPickupSlot(date, time, now = new Date()) {
+  if (typeof date !== "string" || typeof time !== "string" || !DATE_RE.test(date) || !TIME_RE.test(time)) return null;
+  const day = getPickupSchedule(now).find((d) => d.date === date);
+  const slot = day?.times.find((t) => t.value === time);
+  if (!slot) return null;
+  return { date, time, dateLabel: day.label, timeLabel: slot.label, at: michiganTimeToDate(date, time) };
+}
+
+// "Saturday, December 19 at 2:30 PM" for scheduled pickups, or just the date for fixed options.
+export function fulfillmentWhen(fulfillment) {
+  return fulfillment.pickupTime ? `${fulfillment.date} at ${fulfillment.time}` : fulfillment.date;
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getStripe } from "@/lib/server/stripe";
-import { toCents } from "@/lib/orderConfig";
+import { fulfillmentWhen, toCents } from "@/lib/orderConfig";
 import {
   buildOrder,
   createPendingOrder,
@@ -73,7 +73,9 @@ export async function POST(request) {
     const fulfillmentText =
       order.fulfillment.method === "delivery"
         ? `Home delivery on ${order.fulfillment.date}`
-        : `Garden pickup on ${order.fulfillment.date} (${order.fulfillment.time})`;
+        : order.fulfillment.pickupTime
+          ? `Garden pickup on ${fulfillmentWhen(order.fulfillment)}`
+          : `Garden pickup on ${order.fulfillment.date} (${order.fulfillment.time})`;
 
     const session = await getStripe().checkout.sessions.create({
       mode: "payment",

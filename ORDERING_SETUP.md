@@ -2,7 +2,8 @@
 
 The **Place an Order** page (`/order`) works like this:
 
-1. The customer picks produce, chooses delivery or pickup, and enters their details.
+1. The customer picks produce, chooses a garden pickup day and time (or a delivery date, if any are set up),
+   and enters their details.
 2. The server re-prices the order from `src/lib/orderConfig.js`, saves it to Firestore in the
    **`Orders`** collection with status `pending_payment`, and sends the customer to Stripe Checkout.
 3. After payment, Stripe notifies the site through a webhook and the order changes to `paid`.
@@ -142,7 +143,7 @@ customer also sees. Useful fields:
 |-------|---------|
 | `status` | `pending_payment` → `paid`. Unpaid orders end as `canceled`, `checkout_expired`, `payment_failed`, or `checkout_failed`, and their stock goes back to Inventory. `payment_processing` means a slow payment method (like a bank transfer) is still clearing. Change it to `fulfilled` by hand once delivered, if you'd like. |
 | `stockReservation` | Pounds this order took from Inventory, per product |
-| `fulfillment` | `method` (delivery/pickup), `date`, `time` |
+| `fulfillment` | `method` (delivery/pickup), `date`, `time`. Customer-scheduled pickups also have `pickupDate` (`YYYY-MM-DD`), `pickupTime` (24-hour `HH:MM`), and `pickupAt` (timestamp), and their `optionId` is `pickup-YYYY-MM-DD`. |
 | `customer`, `address` | Contact and delivery info (`address` is null for pickup) |
 | `items` | Each product, size, quantity, and line total |
 | `subtotal`, `fulfillmentFee`, `total`, `amountPaid` | Dollars |
@@ -209,7 +210,11 @@ To stop selling something without changing the count, set `available: false` in 
 
 - **Prices and sizes:** `DEFAULT_SIZES`
 - **Products:** `PRODUCTS`. Copy a block to add one, or set `available: false` to show "Sold out".
-- **Delivery/pickup dates:** `FULFILLMENT_OPTIONS`. Each option disappears automatically after its `orderCutoff`.
+- **Pickup days and times:** `PICKUP_SCHEDULE`. Customers choose any open day and time. Set which weekdays,
+  the first/last pickup time, the spacing between times, how much notice is needed, how far ahead they can
+  book, and `closedDates` for days off. Set `enabled: false` to turn it off.
+- **Fixed delivery/pickup dates:** `FULFILLMENT_OPTIONS` (currently empty, so there's no delivery). Each
+  option disappears automatically after its `orderCutoff`.
 - **Delivery fee:** `fee` on each option (delivery is currently $5), with `freeOver` waiving it
   once the produce subtotal reaches that amount (currently $50). Remove `freeOver` to always charge the fee.
 - **Delivery area:** `DELIVERY_ZIP_CODES` lists the ZIPs you deliver to (other ZIPs are refused and

@@ -449,18 +449,24 @@
   color: #777;
 }
 
-.page :global(.form-control) {
+.page :global(.form-control),
+.page :global(.form-select) {
   border: 1.5px solid #bdbdbd;
   border-radius: 8px;
 }
 
-.page :global(.form-control:focus) {
+.page :global(.form-control:focus),
+.page :global(.form-select:focus) {
   border-color: #111;
   box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.12);
 }
 
 .addressBlock {
   margin-top: 28px;
+}
+
+.pickupPicker {
+  margin-top: 16px;
 }
 
 .subheading {

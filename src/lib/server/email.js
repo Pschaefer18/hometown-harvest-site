@@ -13,6 +13,7 @@ import {
   PICKUP_MAP_IMAGE,
   SITE_URL,
   formatPrice,
+  fulfillmentWhen,
   quantityLabel,
 } from "../orderConfig";
 
@@ -38,8 +39,8 @@ export function buildOrderEmailHtml(order) {
     </tr>`;
 
   const fulfillmentBlock = isPickup
-    ? `<p style="margin:0 0 4px;${body}font-weight:bold;font-size:17px;">Garden Pickup: ${esc(order.fulfillment.date)}</p>
-       <p style="margin:0 0 4px;${body}">${esc(order.fulfillment.time)}</p>
+    ? `<p style="margin:0 0 4px;${body}font-weight:bold;font-size:17px;">Garden Pickup: ${esc(fulfillmentWhen(order.fulfillment))}</p>
+       ${order.fulfillment.pickupTime ? "" : `<p style="margin:0 0 4px;${body}">${esc(order.fulfillment.time)}</p>`}
        <p style="margin:0 0 12px;${body}"><a href="${PICKUP_MAPS_URL}" style="color:#111;font-weight:bold;">${esc(PICKUP_ADDRESS)}</a> (open in Google Maps)</p>
        <p style="margin:0 0 14px;${body}">${esc(PICKUP_DIRECTIONS)}</p>
        <a href="${SITE_URL}${PICKUP_MAP_IMAGE}"><img src="${SITE_URL}${PICKUP_MAP_IMAGE}" width="400" alt="Map of the garden showing where to pick up your order" style="display:block;width:100%;max-width:400px;height:auto;border:2px solid #111;border-radius:12px;"></a>`
