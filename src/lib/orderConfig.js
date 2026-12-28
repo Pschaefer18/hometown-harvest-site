@@ -143,7 +143,7 @@ export const PICKUP_SCHEDULE = {
   method: "pickup",
   title: "Garden Pickup",
   daysOfWeek: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
-  firstPickup: "12:00",
+  firstPickup: "9:00",
   lastPickup: "17:30",
   everyMinutes: 30,
   minHoursNotice: 24,
